@@ -30,6 +30,19 @@ function layout(preheader: string, bodyHtml: string) {
 </html>`;
 }
 
+/**
+ * Email button. Many mail apps (Apple Mail, Outlook) strip CSS gradients, so the
+ * cell carries a solid bgcolor fallback — without it the white label sat on white
+ * and the button was invisible. A plain copy-paste link follows as a last resort.
+ */
+const button = (href: string, label: string) => `
+  <table role="presentation" cellpadding="0" cellspacing="0" style="margin:20px 0 8px;">
+    <tr><td bgcolor="#6366F1" style="background-color:#6366F1;background-image:linear-gradient(135deg,#00D4FF 0%,#6366F1 40%,#EC4899 100%);border-radius:8px;">
+      <a href="${href}" style="display:inline-block;padding:12px 24px;color:#ffffff;font-weight:600;text-decoration:none;background-color:#6366F1;border-radius:8px;">${label}</a>
+    </td></tr>
+  </table>
+  <p style="color:#6B7280;font-size:12px;margin:0 0 16px;">Button not working? Copy this link into your browser:<br><a href="${href}" style="color:#4F46E5;word-break:break-all;">${href}</a></p>`;
+
 export function passwordResetEmail(opts: { name: string; resetUrl: string }) {
   const { name, resetUrl } = opts;
 
@@ -40,11 +53,7 @@ export function passwordResetEmail(opts: { name: string; resetUrl: string }) {
       `
         <p>Hi ${firstName(name)},</p>
         <p>We got a request to reset your password. Click below to choose a new one — this link expires in an hour and can only be used once.</p>
-        <table role="presentation" cellpadding="0" cellspacing="0" style="margin:20px 0;">
-          <tr><td style="background:linear-gradient(135deg,#00D4FF 0%,#6366F1 40%,#EC4899 100%);border-radius:8px;">
-            <a href="${resetUrl}" style="display:inline-block;padding:12px 24px;color:#ffffff;font-weight:600;text-decoration:none;">Reset password</a>
-          </td></tr>
-        </table>
+        ${button(resetUrl, "Reset password")}
         <p style="color:#6B7280;font-size:12px;">If you didn't request this, you can safely ignore this email.</p>
       `
     ),
@@ -86,12 +95,6 @@ export function bankDetailsChangedEmail(opts: {
 
 // ─── Self-billing ───────────────────────────────────────────────────────────
 
-const button = (href: string, label: string) => `
-  <table role="presentation" cellpadding="0" cellspacing="0" style="margin:20px 0;">
-    <tr><td style="background:linear-gradient(135deg,#00D4FF 0%,#6366F1 40%,#EC4899 100%);border-radius:8px;">
-      <a href="${href}" style="display:inline-block;padding:12px 24px;color:#ffffff;font-weight:600;text-decoration:none;">${label}</a>
-    </td></tr>
-  </table>`;
 
 export function selfBilledIssuedEmail(o: { name: string; number: string; period: string; total: string; queryBy: string; url: string; creditNote: boolean; reissue: boolean }) {
   const what = o.creditNote ? "credit note" : "invoice";
