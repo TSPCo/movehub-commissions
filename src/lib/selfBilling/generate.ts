@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { getSettings } from "@/lib/settings";
 import { monthRange } from "@/lib/date";
 import { missingInvoiceFields } from "@/lib/staffDetails";
+import { getTeamLeaderMonths, getTeamLeaderScheme } from "@/lib/teamLeaderFeeDb";
 import { buildLines, monthKey, monthKeyOf, monthLabel, type MonthKey } from "./lines";
 
 /** Previous calendar month (UTC), the one the cron invoices on/after the 1st. */
@@ -98,6 +99,25 @@ export async function generateDrafts(year: number, month: number, onlyUserId?: s
       }),
     ]);
 
+    // Team leader fee: every month of their scheme up to this period that falls
+    // inside an agreement (agreements run whole months, so the 1st decides).
+    const tlScheme = await getTeamLeaderScheme(userId);
+    const teamLeaderMonths = tlScheme
+      ? (await getTeamLeaderMonths(tlScheme, { year, month })).filter((m) => inWindow(new Date(Date.UTC(m.year, m.month - 1, 1))))
+      : [];
+    const teamLeaderBilledByMonth = new Map<MonthKey, number>();
+    if (tlScheme) {
+      const billedTl = await db.selfBilledInvoiceLine.findMany({
+        where: { type: "TEAM_LEADER_FEE", invoice: { userId, status: { not: "VOID" } } },
+        select: { forYear: true, forMonth: true, amountPence: true },
+      });
+      for (const l of billedTl) {
+        if (l.forYear == null || l.forMonth == null) continue;
+        const k = monthKey(l.forYear, l.forMonth);
+        teamLeaderBilledByMonth.set(k, (teamLeaderBilledByMonth.get(k) ?? 0) + l.amountPence);
+      }
+    }
+
     const upliftBilledByMonth = new Map<MonthKey, number>();
     for (const l of billedUplift) {
       if (l.forYear == null || l.forMonth == null) continue;
@@ -116,6 +136,8 @@ export async function generateDrafts(year: number, month: number, onlyUserId?: s
       agreementCoversPeriod: covering !== null,
       settings,
       vatRegistered: Boolean(user.staffDetails?.vatRegistered),
+      teamLeaderMonths,
+      teamLeaderBilledByMonth,
     });
 
     if (result.lines.length === 0) {

@@ -108,6 +108,7 @@ type Row = {
   email: string;
   commissionEarnedPence: number;
   bonusPence: number;
+  teamLeaderPence?: number;
   lifetimeEarnedPence: number;
   totalPaidPence: number;
   outstandingPence: number;
@@ -317,7 +318,12 @@ function RowGroup({
           {expanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
         </td>
         <td className="px-4 py-3 font-medium">{row.name}</td>
-        <td className="px-4 py-3" style={{ color: "var(--text-secondary)" }}>{formatPence(row.lifetimeEarnedPence)}</td>
+        <td className="px-4 py-3" style={{ color: "var(--text-secondary)" }}>
+          {formatPence(row.lifetimeEarnedPence)}
+          {(row.teamLeaderPence ?? 0) > 0 && (
+            <span className="block text-xs" style={{ color: "var(--text-muted)" }}>incl. {formatPence(row.teamLeaderPence!)} team leader fee</span>
+          )}
+        </td>
         <td className="px-4 py-3" style={{ color: row.bonusPence > 0 ? "var(--text-secondary)" : "var(--text-muted)" }}>
           {row.bonusPence > 0 ? formatPence(row.bonusPence) : "—"}
         </td>

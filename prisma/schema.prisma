@@ -66,6 +66,8 @@ enum SelfBilledLineType {
   ADHOC_BONUS
   REFERRAL_FEE
   ADJUSTMENT
+  // Monthly team leader fee on the whole team's completions (forYear/forMonth).
+  TEAM_LEADER_FEE
 }
 
 enum InvoiceStatus {
@@ -117,6 +119,8 @@ model User {
   endedAgreements       SelfBillingAgreement[] @relation("AgreementEnder")
   selfBilledInvoices    SelfBilledInvoice[]    @relation("SelfBilledOwner")
   issuedSelfBilled      SelfBilledInvoice[]    @relation("SelfBilledIssuer")
+  teamLeaderScheme      TeamLeaderFeeScheme?   @relation("TeamLeaderSchemeOwner")
+  editedTeamLeaderSchemes TeamLeaderFeeScheme[] @relation("TeamLeaderSchemeEditor")
 }
 
 model PasswordResetRequest {
@@ -441,6 +445,31 @@ model SelfBilledInvoiceLine {
   bonuses     BonusPayment[]    @relation("LineBonuses")
 
   @@index([invoiceId])
+}
+
+// ─── Team leader fee ────────────────────────────────────────────────────────
+// A team leader earns a per-completion fee on every Move Hub completion (the
+// whole team's, including their own and any not matched to anyone), on top of
+// their own normal commission if they also handle files. Bands reset each
+// calendar month and are tiered: e.g. completions 1–200 at £9, 201–300 at £10,
+// 301+ at £11. Only completions from startDate (to endDate, inclusive) count.
+// Who is a team leader is set in the Move Hub App; the commercial terms live here.
+
+model TeamLeaderFeeScheme {
+  id          String    @id @default(cuid())
+  userId      String    @unique
+  // UTC midnight of the first day that counts.
+  startDate   DateTime
+  // UTC midnight of the last day that counts; null = ongoing.
+  endDate     DateTime?
+  // Ascending bands: [{ "upTo": 200, "ratePence": 900 }, …, { "upTo": null, "ratePence": 1100 }]
+  bands       Json
+  updatedById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  user      User  @relation("TeamLeaderSchemeOwner", fields: [userId], references: [id], onDelete: Cascade)
+  updatedBy User? @relation("TeamLeaderSchemeEditor", fields: [updatedById], references: [id], onDelete: SetNull)
 }
 
 // ─── Singleton commission scheme settings ──────────────────────────────────

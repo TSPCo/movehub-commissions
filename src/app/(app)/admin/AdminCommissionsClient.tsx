@@ -28,6 +28,8 @@ type Row = {
   completions: number;
   matters: Matter[];
   calc: { basePence: number; bonusThreshold: number | null; bonusHit: boolean; bonusPence: number; totalPence: number };
+  teamLeader: { from: string; count: number; feePence: number } | null;
+  totalPence: number;
 };
 
 function currentMonthValue() {
@@ -228,11 +230,25 @@ export function AdminCommissionsClient() {
                           <span className="badge" style={{ background: "rgba(255,255,255,0.06)", color: "var(--text-secondary)" }}>No</span>
                         )}
                       </td>
-                      <td className="px-4 py-3 font-semibold" style={{ color: "var(--cyan)" }}>{formatPence(r.calc.totalPence)}</td>
+                      <td className="px-4 py-3 font-semibold" style={{ color: "var(--cyan)" }}>
+                        {formatPence(r.totalPence)}
+                        {r.teamLeader && (
+                          <span className="block text-xs font-normal" style={{ color: "var(--text-secondary)" }}>
+                            incl. {formatPence(r.teamLeader.feePence)} team leader fee
+                          </span>
+                        )}
+                      </td>
                     </tr>
                     {isOpen && (
                       <tr style={{ borderBottom: "1px solid var(--border)" }}>
                         <td colSpan={6} className="px-4 py-3">
+                          {r.teamLeader && (
+                            <p className="mb-2" style={{ color: "var(--text-secondary)" }}>
+                              Team leader fee: {r.teamLeader.count} Move Hub completion{r.teamLeader.count === 1 ? "" : "s"}
+                              {new Date(r.teamLeader.from).getUTCDate() !== 1 ? ` from ${formatDate(r.teamLeader.from)}` : " this month"} ={" "}
+                              {formatPence(r.teamLeader.feePence)}, on top of {formatPence(r.calc.totalPence)} commission on their own files.
+                            </p>
+                          )}
                           {r.matters.length === 0 ? (
                             <span style={{ color: "var(--text-muted)" }}>No completions this month.</span>
                           ) : (

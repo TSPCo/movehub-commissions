@@ -31,6 +31,7 @@ export async function GET() {
   return NextResponse.json({
     commissionEarnedPence: earned.commissionPence,
     bonusPence: earned.bonusPence,
+    teamLeaderPence: earned.teamLeaderPence,
     lifetimeEarnedPence: earned.totalPence,
     totalPaidPence,
     creditedPence,

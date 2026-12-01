@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { getSettings } from "@/lib/settings";
 import { monthRange } from "@/lib/date";
 import { calculateCommission } from "@/lib/commission";
+import { getTeamLeaderMonth, getTeamLeaderScheme } from "@/lib/teamLeaderFeeDb";
 
 export async function GET(request: NextRequest) {
   const session = await getSession();
@@ -36,7 +37,14 @@ export async function GET(request: NextRequest) {
     bonusThresholdDenominator: settings.bonusThresholdDenominator,
   });
 
+  const tlScheme = await getTeamLeaderScheme(session.sub);
+  const tl = tlScheme ? await getTeamLeaderMonth(tlScheme, year, month) : null;
+  const teamLeader = tl
+    ? { from: tl.from.toISOString(), count: tl.count, feePence: tl.feePence, portions: tl.portions }
+    : null;
+
   return NextResponse.json({
+    teamLeader,
     fileCountAtStart: snapshot?.fileCountAtStart ?? null,
     completions: completions.map((c) => ({ ...c, completionDate: c.completionDate.toISOString() })),
     calc,

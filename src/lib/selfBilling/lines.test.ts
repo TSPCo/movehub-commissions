@@ -85,3 +85,38 @@ test("VAT at 20% for a VAT-registered progressor", () => {
   const r = buildLines(base({ vatRegistered: true, unbilledCompletions: [{ id: "c", address: "1 Road", postcode: null, completionDate: d("2026-12-02") }] }));
   assert.deepEqual([r.netPence, r.vatPence, r.grossPence, r.vatRatePercent], [10000, 2000, 12000, 20]);
 });
+
+test("team leader fee: one line per month, tiered, with a top-up after late completions", async () => {
+  const { tieredFee, DEFAULT_BANDS } = await import("@/lib/teamLeaderFee");
+  const month = (y: number, m: number, from: string, count: number) => {
+    const f = tieredFee(count, DEFAULT_BANDS);
+    return { year: y, month: m, from: d(from), count, feePence: f.totalPence, portions: f.portions };
+  };
+  const r = buildLines(
+    base({
+      // November started mid-month (16th); 4 late completions arrived after it was invoiced at 120.
+      teamLeaderMonths: [month(2026, 12, "2026-12-01", 250), month(2026, 11, "2026-11-16", 124)],
+      teamLeaderBilledByMonth: new Map([[monthKey(2026, 11), 120 * 900]]),
+    })
+  );
+  const tl = r.lines.filter((l) => l.type === "TEAM_LEADER_FEE");
+  assert.deepEqual(tl.map((l) => [l.forMonth, l.amountPence]), [[11, 3600], [12, 230000]]);
+  assert.match(tl[0].description, /November 2026: 124 team completions from 16 Nov 2026 .*top-up/);
+  assert.match(tl[1].description, /December 2026: 250 team completions \(200 × £9\.00 \+ 50 × £10\.00\)$/);
+  assert.equal(r.netPence, 233600);
+});
+
+test("team leader fee already fully invoiced adds nothing; lower than invoiced warns", () => {
+  const p = [{ from: 1, to: 10, count: 10, ratePence: 900, pence: 9000 }];
+  const r = buildLines(
+    base({
+      teamLeaderMonths: [
+        { year: 2026, month: 11, from: d("2026-11-16"), count: 10, feePence: 9000, portions: p },
+        { year: 2026, month: 12, from: d("2026-12-01"), count: 10, feePence: 9000, portions: p },
+      ],
+      teamLeaderBilledByMonth: new Map([[monthKey(2026, 11), 9000], [monthKey(2026, 12), 9900]]),
+    })
+  );
+  assert.equal(r.lines.length, 0);
+  assert.match(r.warnings.join(" "), /December 2026's team leader fee now works out lower/);
+});

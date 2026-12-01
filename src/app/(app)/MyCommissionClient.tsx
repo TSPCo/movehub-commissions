@@ -10,7 +10,15 @@ const MONTH_NAMES = [
 
 type Completion = { id: string; address: string; postcode: string | null; completionDate: string };
 
+type TeamLeader = {
+  from: string;
+  count: number;
+  feePence: number;
+  portions: { from: number; to: number; count: number; ratePence: number; pence: number }[];
+};
+
 type CommissionData = {
+  teamLeader: TeamLeader | null;
   fileCountAtStart: number | null;
   completions: Completion[];
   calc: {
@@ -106,8 +114,26 @@ export function MyCommissionClient() {
               {data.calc.bonusHit && (
                 <Row label={`Bonus uplift (${data.bonusUpliftPercent}%)`} value={formatPence(data.calc.bonusPence)} accent="success" />
               )}
+              {data.teamLeader && (
+                <>
+                  <Row
+                    label={`Team leader fee — ${data.teamLeader.count} team completion${data.teamLeader.count === 1 ? "" : "s"}${
+                      new Date(data.teamLeader.from).getUTCDate() !== 1
+                        ? ` from ${new Date(data.teamLeader.from).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" })}`
+                        : ""
+                    }`}
+                    value={formatPence(data.teamLeader.feePence)}
+                  />
+                  {data.teamLeader.portions.map((p) => (
+                    <p key={p.from} className="flex justify-between pl-4 text-xs" style={{ color: "var(--text-muted)" }}>
+                      <span>Completions {p.from}–{p.to}: {p.count} × {formatPence(p.ratePence)}</span>
+                      <span>{formatPence(p.pence)}</span>
+                    </p>
+                  ))}
+                </>
+              )}
               <div style={{ borderTop: "1px solid var(--border)" }} className="my-1" />
-              <Row label="Total owed" value={formatPence(data.calc.totalPence)} bold />
+              <Row label="Total owed" value={formatPence(data.calc.totalPence + (data.teamLeader?.feePence ?? 0))} bold />
             </div>
           </div>
 

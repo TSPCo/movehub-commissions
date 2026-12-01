@@ -3,6 +3,7 @@
 // unit-tested in lines.test.ts. generate.ts loads the inputs and saves the result.
 
 import { calculateCommission } from "@/lib/commission";
+import { describePortions, type BandPortion } from "@/lib/teamLeaderFee";
 
 export const VAT_RATE_PERCENT = 20;
 
@@ -12,7 +13,7 @@ export const monthKeyOf = (d: Date): MonthKey => monthKey(d.getUTCFullYear(), d.
 export const monthLabel = (year: number, month: number) =>
   new Date(Date.UTC(year, month - 1, 1)).toLocaleDateString("en-GB", { timeZone: "UTC", month: "long", year: "numeric" });
 
-export type LineType = "COMPLETION" | "PERFORMANCE_BONUS" | "ADHOC_BONUS" | "REFERRAL_FEE" | "ADJUSTMENT";
+export type LineType = "COMPLETION" | "PERFORMANCE_BONUS" | "ADHOC_BONUS" | "REFERRAL_FEE" | "ADJUSTMENT" | "TEAM_LEADER_FEE";
 
 export type DraftLine = {
   type: LineType;
@@ -48,6 +49,13 @@ export type LinesInput = {
     bonusThresholdDenominator: number;
   };
   vatRegistered: boolean;
+  /**
+   * Team leader fee per month, for months this invoice may bill (inside the
+   * agreement, up to the period). Omitted for anyone who isn't a team leader.
+   */
+  teamLeaderMonths?: { year: number; month: number; from: Date; count: number; feePence: number; portions: BandPortion[] }[];
+  /** Team leader fee already on earlier, non-void invoices, per month. */
+  teamLeaderBilledByMonth?: Map<MonthKey, number>;
 };
 
 export type LinesResult = { lines: DraftLine[]; warnings: string[]; netPence: number; vatPence: number; grossPence: number; vatRatePercent: number | null };
@@ -97,6 +105,25 @@ export function buildLines(input: LinesInput): LinesResult {
       });
     } else if (due < 0) {
       warnings.push(`${monthLabel(y, m)}'s performance bonus now works out lower than was already invoiced — raise a credit note if that's right.`);
+    }
+  }
+
+  // Team leader fee per month, minus whatever's already been billed for that
+  // month — a completion synced after an invoice was raised tops it up later.
+  for (const t of [...(input.teamLeaderMonths ?? [])].sort((a, b) => a.year - b.year || a.month - b.month)) {
+    const billed = input.teamLeaderBilledByMonth?.get(monthKey(t.year, t.month)) ?? 0;
+    const due = t.feePence - billed;
+    if (due > 0) {
+      const partial = t.from.getUTCDate() !== 1 ? ` from ${fmtDate(t.from)}` : "";
+      lines.push({
+        type: "TEAM_LEADER_FEE",
+        description: `Team leader fee — ${monthLabel(t.year, t.month)}: ${t.count} team completion${t.count === 1 ? "" : "s"}${partial} (${describePortions(t.portions)})${billed > 0 ? `, top-up after late completions (£${(billed / 100).toFixed(2)} already invoiced)` : ""}`,
+        amountPence: due,
+        forYear: t.year,
+        forMonth: t.month,
+      });
+    } else if (due < 0) {
+      warnings.push(`${monthLabel(t.year, t.month)}'s team leader fee now works out lower than was already invoiced — raise a credit note if that's right.`);
     }
   }
 

@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { getSettings } from "@/lib/settings";
 import { monthRange } from "@/lib/date";
 import { calculateCommission } from "@/lib/commission";
+import { schemeWindowInMonth, tieredFee, parseBands } from "@/lib/teamLeaderFee";
 
 export async function GET(request: NextRequest) {
   const year = Number(request.nextUrl.searchParams.get("year"));
@@ -13,7 +14,7 @@ export async function GET(request: NextRequest) {
 
   const { start, end } = monthRange(year, month);
 
-  const [users, snapshots, monthCompletions, settings] = await Promise.all([
+  const [users, snapshots, monthCompletions, settings, tlSchemes] = await Promise.all([
     db.user.findMany({
       where: { status: { not: "DISABLED" } },
       orderBy: { name: "asc" },
@@ -26,7 +27,17 @@ export async function GET(request: NextRequest) {
       select: { id: true, userId: true, address: true, postcode: true, handlerName: true, completionDate: true },
     }),
     getSettings(),
+    db.teamLeaderFeeScheme.findMany(),
   ]);
+
+  // Team leader fee: every Move Hub completion in the scheme's part of the month counts.
+  const teamLeaderByUser = new Map<string, { from: string; count: number; feePence: number }>();
+  for (const s of tlSchemes) {
+    const w = schemeWindowInMonth(s, year, month);
+    if (!w) continue;
+    const count = monthCompletions.filter((m) => m.completionDate >= w.start && m.completionDate < w.endExclusive).length;
+    teamLeaderByUser.set(s.userId, { from: w.start.toISOString(), count, feePence: tieredFee(count, parseBands(s.bands)).totalPence });
+  }
 
   type MatterRow = { id: string; address: string; postcode: string | null; completionDate: string };
   const mattersByUser = new Map<string, MatterRow[]>();
@@ -45,7 +56,7 @@ export async function GET(request: NextRequest) {
   const snapshotByUser = new Map(snapshots.map((s) => [s.userId, s.fileCountAtStart]));
 
   const rows = users
-    .filter((u) => u.intouchFeeEarnerName) // only people actually tracked for commission
+    .filter((u) => u.intouchFeeEarnerName || teamLeaderByUser.has(u.id)) // only people actually tracked for commission
     .map((u) => {
       const fileCountAtStart = snapshotByUser.get(u.id) ?? null;
       const matters = mattersByUser.get(u.id) ?? [];
@@ -58,10 +69,12 @@ export async function GET(request: NextRequest) {
         bonusThresholdNumerator: settings.bonusThresholdNumerator,
         bonusThresholdDenominator: settings.bonusThresholdDenominator,
       });
-      return { userId: u.id, name: u.name ?? u.email, email: u.email, fileCountAtStart, completions, matters, calc };
+      const teamLeader = teamLeaderByUser.get(u.id) ?? null;
+      const totalPence = calc.totalPence + (teamLeader?.feePence ?? 0);
+      return { userId: u.id, name: u.name ?? u.email, email: u.email, fileCountAtStart, completions, matters, calc, teamLeader, totalPence };
     });
 
-  const totalOwedPence = rows.reduce((sum, r) => sum + r.calc.totalPence, 0);
+  const totalOwedPence = rows.reduce((sum, r) => sum + r.totalPence, 0);
 
   return NextResponse.json({ rows, totalOwedPence, unmatchedCount: unmatched.length, unmatched });
 }

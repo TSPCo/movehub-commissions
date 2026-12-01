@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { getSettings } from "@/lib/settings";
 import { calculateCommission } from "@/lib/commission";
+import { getTeamLeaderMonths, getTeamLeaderPence, getTeamLeaderScheme } from "@/lib/teamLeaderFeeDb";
 
 /**
  * Sums calculateCommission's totalPence across every month this user has
@@ -56,14 +57,19 @@ export async function getBonusPence(userId: string): Promise<number> {
 }
 
 /**
- * Everything this person is owed to date: completion commission plus any
- * ad-hoc bonuses. Staff invoice the two together, so "outstanding" and the
- * staff invoice cap both work off the combined total, while the breakdown is
- * kept so the UI can show where the figure comes from.
+ * Everything this person is owed to date: completion commission, any ad-hoc
+ * bonuses, and (for a team leader) their team leader fee. Staff invoice them
+ * together, so "outstanding" and the staff invoice cap both work off the
+ * combined total, while the breakdown is kept so the UI can show where the
+ * figure comes from.
  */
 export async function getEarnedBreakdown(userId: string) {
-  const [commissionPence, bonusPence] = await Promise.all([getLifetimeEarnedPence(userId), getBonusPence(userId)]);
-  return { commissionPence, bonusPence, totalPence: commissionPence + bonusPence };
+  const [commissionPence, bonusPence, teamLeaderPence] = await Promise.all([
+    getLifetimeEarnedPence(userId),
+    getBonusPence(userId),
+    getTeamLeaderPence(userId),
+  ]);
+  return { commissionPence, bonusPence, teamLeaderPence, totalPence: commissionPence + bonusPence + teamLeaderPence };
 }
 
 export const MAX_INVOICE_FILE_BYTES = 10 * 1024 * 1024;
@@ -101,13 +107,14 @@ export async function getCreditedPence(userId: string): Promise<number> {
  * whole calendar months, so "is this month covered" is all that's needed.
  */
 export async function getUploadAllowancePence(userId: string): Promise<{ allowancePence: number; hasAgreement: boolean }> {
-  const [agreements, snapshots, completions, bonuses, uploaded, settings] = await Promise.all([
+  const [agreements, snapshots, completions, bonuses, uploaded, settings, tlScheme] = await Promise.all([
     db.selfBillingAgreement.findMany({ where: { userId }, select: { startDate: true, endDate: true } }),
     db.monthlySnapshot.findMany({ where: { userId } }),
     db.completedMatter.findMany({ where: { userId }, select: { completionDate: true } }),
     db.bonusPayment.findMany({ where: { userId }, select: { amountPence: true, awardedAt: true } }),
     db.staffInvoice.aggregate({ where: { userId }, _sum: { amountPence: true } }),
     getSettings(),
+    getTeamLeaderScheme(userId),
   ]);
   // Ignore any ended before it started — it never took effect.
   const agreementsInEffect = agreements.filter((a) => a.endDate >= a.startDate);
@@ -135,5 +142,10 @@ export async function getUploadAllowancePence(userId: string): Promise<{ allowan
     }).totalPence;
   }
   earned += bonuses.filter((b) => !covered(b.awardedAt)).reduce((s, b) => s + b.amountPence, 0);
+  if (tlScheme) {
+    for (const m of await getTeamLeaderMonths(tlScheme)) {
+      if (!covered(new Date(Date.UTC(m.year, m.month - 1, 1)))) earned += m.feePence;
+    }
+  }
   return { allowancePence: earned - (uploaded._sum.amountPence ?? 0), hasAgreement: agreementsInEffect.length > 0 };
 }

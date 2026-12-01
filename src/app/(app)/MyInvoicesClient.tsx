@@ -25,6 +25,7 @@ type Bonus = {
 type InvoicesData = {
   commissionEarnedPence: number;
   bonusPence: number;
+  teamLeaderPence?: number;
   bonuses: Bonus[];
   lifetimeEarnedPence: number;
   totalPaidPence: number;
@@ -102,7 +103,17 @@ export function MyInvoicesClient() {
         <StatCard
           label="Earned to date"
           value={formatPence(data.lifetimeEarnedPence)}
-          hint={data.bonusPence > 0 ? `${formatPence(data.commissionEarnedPence)} commission + ${formatPence(data.bonusPence)} bonus` : undefined}
+          hint={
+            data.bonusPence > 0 || (data.teamLeaderPence ?? 0) > 0
+              ? [
+                  `${formatPence(data.commissionEarnedPence)} commission`,
+                  data.bonusPence > 0 ? `${formatPence(data.bonusPence)} bonus` : null,
+                  (data.teamLeaderPence ?? 0) > 0 ? `${formatPence(data.teamLeaderPence!)} team leader fee` : null,
+                ]
+                  .filter(Boolean)
+                  .join(" + ")
+              : undefined
+          }
         />
         <StatCard label="Paid" value={formatPence(data.totalPaidPence)} />
         <StatCard label="Outstanding" value={formatPence(data.outstandingPence)} accent />

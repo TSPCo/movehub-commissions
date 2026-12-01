@@ -44,6 +44,7 @@ export async function GET() {
         email: u.email,
         commissionEarnedPence: earned.commissionPence,
         bonusPence: earned.bonusPence,
+    teamLeaderPence: earned.teamLeaderPence,
         lifetimeEarnedPence: earned.totalPence,
         totalPaidPence,
         creditedPence,
