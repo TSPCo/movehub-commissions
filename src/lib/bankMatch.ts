@@ -128,9 +128,9 @@ export function bankCheckFlags(check: BankCheck, changedSinceLastPaymentAt: Date
     }
     flags.push(`Bank details on the invoice don't match the ones saved for this person (${parts.join("; ")}). Don't pay until confirmed with them directly.`);
   }
-  if (check.outcome === "NO_DETAILS_ON_FILE" && (check.invoiceSortCode || check.invoiceAccountLast4)) {
-    flags.push("This person hasn't saved bank details in the app, so the account on the invoice can't be verified.");
-  }
+  // NO_DETAILS_ON_FILE is deliberately not a flag: it's shown as a "good to
+  // know" note on the bank summary, so an invoice whose properties all check
+  // out still passes when the person just hasn't saved bank details yet.
   if (check.outcome === "MATCHED" && check.sortCodeMatches === null) {
     flags.push("Invoice shows an account number but no sort code — check the sort code before paying.");
   }

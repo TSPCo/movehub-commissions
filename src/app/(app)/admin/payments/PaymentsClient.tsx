@@ -41,7 +41,10 @@ const BANK_LABELS: Record<BankCheck["outcome"], { label: string; color: string }
   MATCHED: { label: "Bank details match ✓", color: "var(--success)" },
   MISMATCH: { label: "Bank details don't match ⚠", color: "var(--danger)" },
   NOT_ON_INVOICE: { label: "No bank details on the invoice — pay to the account on file", color: "var(--text-secondary)" },
-  NO_DETAILS_ON_FILE: { label: "No bank details saved for this person", color: "var(--warning)" },
+  NO_DETAILS_ON_FILE: {
+    label: "Good to know: no bank details saved for this person, so the account on the invoice wasn't checked",
+    color: "var(--text-secondary)",
+  },
 };
 
 function BankCheckSummary({ bank }: { bank: BankCheck }) {

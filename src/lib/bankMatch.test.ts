@@ -51,10 +51,10 @@ test("no bank details on the invoice is not flagged", () => {
   assert.deepEqual(bankCheckFlags(c, null), []);
 });
 
-test("invoice details but nothing on file is flagged", () => {
+test("invoice details but nothing on file is a note, not a flag", () => {
   const c = compareBankDetails(null, { sortCode: "123456", accountNumber: "01234567" });
   assert.equal(c.outcome, "NO_DETAILS_ON_FILE");
-  assert.equal(bankCheckFlags(c, null).length, 1);
+  assert.deepEqual(bankCheckFlags(c, null), []);
 });
 
 test("wrong name alone is flagged but numbers still match", () => {
