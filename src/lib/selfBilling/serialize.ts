@@ -1,7 +1,7 @@
 import "server-only";
 import type { Prisma } from "@/generated/prisma";
 import { formatDateOnly, iso, issueDeadline, paymentDue, queryDeadline, londonDate, compareDates } from "./workingDays";
-import { monthLabel } from "./lines";
+import { periodLabel } from "./lines";
 
 export const invoiceInclude = {
   lines: { orderBy: { sortOrder: "asc" as const } },
@@ -21,9 +21,10 @@ export function serializeInvoice(i: InvoiceRow, now = new Date()) {
     kind: i.kind,
     status: i.status,
     number: i.number,
-    period: monthLabel(i.periodYear, i.periodMonth),
+    period: periodLabel(i.periodYear, i.periodMonth, i.periodThrough),
     periodYear: i.periodYear,
     periodMonth: i.periodMonth,
+    periodThrough: i.periodThrough?.toISOString().slice(0, 10) ?? null,
     user: i.user ? { id: i.user.id, name: i.user.name ?? i.user.email, email: i.user.email } : null,
     netPence: i.netPence,
     vatPence: i.vatPence,

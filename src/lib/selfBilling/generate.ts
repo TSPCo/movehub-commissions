@@ -4,7 +4,7 @@ import { getSettings } from "@/lib/settings";
 import { monthRange } from "@/lib/date";
 import { missingInvoiceFields } from "@/lib/staffDetails";
 import { getTeamLeaderMonths, getTeamLeaderScheme } from "@/lib/teamLeaderFeeDb";
-import { buildLines, monthKey, monthKeyOf, monthLabel, type MonthKey } from "./lines";
+import { buildLines, monthKey, monthKeyOf, monthLabel, periodLabel, type MonthKey } from "./lines";
 
 /** Previous calendar month (UTC), the one the cron invoices on/after the 1st. */
 export function previousMonth(now = new Date()) {
@@ -27,10 +27,19 @@ export type GenerateSummary = {
  * Creates DRAFT self-billed invoices for one month, for everyone with an
  * agreement that has anything to bill. Idempotent: anyone who already has a
  * live (non-void) invoice for the month is skipped, so the cron can run daily.
+ *
+ * `through` makes an EARLY (part-month) invoice — e.g. the pre-Christmas run —
+ * covering only items dated up to and including that day (UTC midnight). The
+ * performance bonus and team leader fee are worked out on the month so far.
+ * An early invoice doesn't block the month's normal run, which then bills
+ * what's left and tops the bonus / fee up to the full month's figure.
  */
-export async function generateDrafts(year: number, month: number, onlyUserId?: string): Promise<GenerateSummary> {
-  const { start: periodStart, end: periodEnd } = monthRange(year, month);
-  const lastDay = new Date(periodEnd.getTime() - 86400000);
+export async function generateDrafts(year: number, month: number, onlyUserId?: string, through?: Date | null): Promise<GenerateSummary> {
+  const { start: periodStart, end: monthEnd } = monthRange(year, month);
+  if (through && (through < periodStart || through >= monthEnd)) throw new Error("An early invoice's last day must be inside its month");
+  // Everything below is "before periodEnd": the month end, or the day after an early cutoff.
+  const periodEnd = through ? new Date(through.getTime() + 86400000) : monthEnd;
+  const lastDay = new Date(monthEnd.getTime() - 86400000);
   const settings = await getSettings();
 
   const agreements = await db.selfBillingAgreement.findMany({
@@ -51,8 +60,11 @@ export async function generateDrafts(year: number, month: number, onlyUserId?: s
     if (!user) continue;
     const name = user.name ?? user.email;
 
+    // An early run skips anyone already invoiced for the month (early or not);
+    // the normal run only skips a whole-month invoice, so it still bills what
+    // an early invoice left out.
     const existing = await db.selfBilledInvoice.findFirst({
-      where: { userId, kind: "INVOICE", periodYear: year, periodMonth: month, status: { not: "VOID" } },
+      where: { userId, kind: "INVOICE", periodYear: year, periodMonth: month, status: { not: "VOID" }, ...(through ? {} : { periodThrough: null }) },
       select: { id: true },
     });
     if (existing) {
@@ -90,7 +102,8 @@ export async function generateDrafts(year: number, month: number, onlyUserId?: s
       Promise.all(
         monthList.map(async ([y, m]) => {
           const r = monthRange(y, m);
-          return [monthKey(y, m), await db.completedMatter.count({ where: { userId, completionDate: { gte: r.start, lt: r.end } } })] as const;
+          const end = r.end < periodEnd ? r.end : periodEnd;
+          return [monthKey(y, m), await db.completedMatter.count({ where: { userId, completionDate: { gte: r.start, lt: end } } })] as const;
         })
       ),
       db.selfBilledInvoiceLine.findMany({
@@ -103,7 +116,7 @@ export async function generateDrafts(year: number, month: number, onlyUserId?: s
     // inside an agreement (agreements run whole months, so the 1st decides).
     const tlScheme = await getTeamLeaderScheme(userId);
     const teamLeaderMonths = tlScheme
-      ? (await getTeamLeaderMonths(tlScheme, { year, month })).filter((m) => inWindow(new Date(Date.UTC(m.year, m.month - 1, 1))))
+      ? (await getTeamLeaderMonths(tlScheme, { year, month }, through ? periodEnd : undefined)).filter((m) => inWindow(new Date(Date.UTC(m.year, m.month - 1, 1))))
       : [];
     const teamLeaderBilledByMonth = new Map<MonthKey, number>();
     if (tlScheme) {
@@ -128,6 +141,7 @@ export async function generateDrafts(year: number, month: number, onlyUserId?: s
     const result = buildLines({
       periodYear: year,
       periodMonth: month,
+      periodThrough: through ?? null,
       unbilledCompletions,
       unbilledBonuses,
       completionCountByMonth: new Map(counts),
@@ -141,7 +155,7 @@ export async function generateDrafts(year: number, month: number, onlyUserId?: s
     });
 
     if (result.lines.length === 0) {
-      summary.skipped.push({ userId, name, reason: `Nothing to invoice for ${monthLabel(year, month)}` });
+      summary.skipped.push({ userId, name, reason: `Nothing to invoice for ${periodLabel(year, month, through)}` });
       continue;
     }
 
@@ -164,6 +178,7 @@ export async function generateDrafts(year: number, month: number, onlyUserId?: s
           agreementId: (covering ?? userAgreements[userAgreements.length - 1]).id,
           periodYear: year,
           periodMonth: month,
+          periodThrough: through ?? null,
           netPence: result.netPence,
           vatPence: result.vatPence,
           grossPence: result.grossPence,

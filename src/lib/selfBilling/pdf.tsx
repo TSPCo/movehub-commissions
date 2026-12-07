@@ -1,7 +1,7 @@
 import "server-only";
 import { Document, Page, Text, View, StyleSheet, renderToBuffer } from "@react-pdf/renderer";
 import { formatPence } from "@/lib/money";
-import { monthLabel } from "./lines";
+import { periodLabel } from "./lines";
 import type { Supplier } from "./agreementText";
 import { MOVE_HUB, supplierAddress } from "./agreementText";
 
@@ -41,6 +41,7 @@ export type PdfInvoice = {
   issuedAt: Date;
   periodYear: number;
   periodMonth: number;
+  periodThrough?: Date | null;
   supplier: Supplier;
   lines: { description: string; completionDate: Date | null; amountPence: number }[];
   netPence: number;
@@ -68,7 +69,7 @@ function InvoiceDoc({ inv }: { inv: PdfInvoice }) {
           <View style={s.meta}>
             <Text><Text style={s.metaLabel}>Number </Text><Text style={s.strong}>{inv.number}</Text></Text>
             <Text><Text style={s.metaLabel}>Date / tax point </Text>{d(inv.issuedAt)}</Text>
-            <Text><Text style={s.metaLabel}>Period </Text>{monthLabel(inv.periodYear, inv.periodMonth)}</Text>
+            <Text><Text style={s.metaLabel}>Period </Text>{periodLabel(inv.periodYear, inv.periodMonth, inv.periodThrough)}</Text>
             {credit && inv.originalNumber ? <Text><Text style={s.metaLabel}>Against invoice </Text>{inv.originalNumber}</Text> : null}
           </View>
         </View>

@@ -96,7 +96,7 @@ export function bankDetailsChangedEmail(opts: {
 // ─── Self-billing ───────────────────────────────────────────────────────────
 
 
-export function selfBilledIssuedEmail(o: { name: string; number: string; period: string; total: string; queryBy: string; url: string; creditNote: boolean; reissue: boolean }) {
+export function selfBilledIssuedEmail(o: { name: string; number: string; period: string; total: string; queryBy: string; url: string; creditNote: boolean; reissue: boolean; early?: boolean }) {
   const what = o.creditNote ? "credit note" : "invoice";
   return {
     subject: `Your self-billed ${what} ${o.number} — ${o.period}`,
@@ -105,6 +105,7 @@ export function selfBilledIssuedEmail(o: { name: string; number: string; period:
       `
         <p>Hi ${escapeHtml(firstName(o.name))},</p>
         <p>${o.reissue ? "Following your query, we've reissued" : "We've raised"} your self-billed ${what} <strong>${escapeHtml(o.number)}</strong> for ${escapeHtml(o.period)}: <strong>${escapeHtml(o.total)}</strong>. A copy is attached.</p>
+        ${o.early ? `<p>This is an <strong>early invoice for part of the month</strong>, so we can pay you sooner. Anything after this date, plus any extra performance bonus once the whole month is counted, will be on your normal invoice for the month. <strong>Please accept it as soon as you can</strong> — we can only pay it once it's accepted.</p>` : ""}
         <p>Please check it and <strong>accept or query it by ${escapeHtml(o.queryBy)}</strong>. If we don't hear from you by then it's treated as accepted, under your self-billing agreement.</p>
         ${button(o.url, `Review ${what}`)}
       `

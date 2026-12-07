@@ -36,6 +36,7 @@ export function AdminSelfBillingClient() {
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [genMonth, setGenMonth] = useState("");
+  const [earlyThrough, setEarlyThrough] = useState(() => new Date().toLocaleDateString("en-CA", { timeZone: "Europe/London" }));
 
   const load = useCallback(async () => {
     const res = await fetch("/api/admin/self-billing", { cache: "no-store" });
@@ -109,6 +110,50 @@ export function AdminSelfBillingClient() {
             className="btn-secondary px-3 py-1.5 text-xs"
           >
             {busy === "generate" ? "Generating…" : "Generate drafts now"}
+          </button>
+        </div>
+      </div>
+
+      <div className="card p-4 space-y-3 text-sm">
+        <div>
+          <h2 className="text-sm font-semibold text-white">Early invoices (part of a month)</h2>
+          <p className="text-xs" style={{ color: "var(--text-muted)" }}>
+            For paying before the month ends, e.g. before Christmas. Makes drafts for completions, bonuses and team leader fees from the 1st up to and
+            including the day you pick; the performance bonus is worked out on the month so far. The month&apos;s normal run on the 1st still happens: it
+            bills the rest of the month and tops up the performance bonus and team leader fee to the full month&apos;s figure. Sync completions first so
+            today&apos;s are included.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-end gap-2">
+          <button
+            disabled={!!busy}
+            onClick={() =>
+              run("sync", async () => {
+                const r = await post("/api/admin/sync-completions", {});
+                return `Sync complete: ${r.found} newly completed matter${r.found === 1 ? "" : "s"} found (${r.checked} checked).${r.stoppedEarly ? " It stopped early (InTouch rate limit) — run it again before making early invoices." : ""}`;
+              })
+            }
+            className="btn-secondary px-3 py-1.5 text-xs"
+          >
+            {busy === "sync" ? "Syncing… (can take a few minutes)" : "1. Sync completions now"}
+          </button>
+          <label className="flex items-center gap-2 text-xs" style={{ color: "var(--text-secondary)" }}>
+            Up to and including
+            <input type="date" value={earlyThrough} onChange={(e) => setEarlyThrough(e.target.value)} className="px-3 py-1.5 text-xs" />
+          </label>
+          <button
+            disabled={!!busy || !earlyThrough}
+            onClick={() =>
+              confirm(`Make early draft invoices for everything up to and including ${new Date(earlyThrough + "T00:00:00Z").toLocaleDateString("en-GB", { timeZone: "UTC", day: "numeric", month: "long", year: "numeric" })}? Nothing is sent until you issue them.`) &&
+              run("generate-early", async () => {
+                const r = await post("/api/admin/self-billing", { action: "generate-early", through: earlyThrough });
+                const skipped = r.skipped.length ? ` ${r.skipped.length} skipped (${r.skipped.map((s: { name: string; reason: string }) => `${s.name}: ${s.reason}`).join("; ")}).` : "";
+                return `Created ${r.created.length} early draft${r.created.length === 1 ? "" : "s"}.${skipped}${r.unmatchedCompletions ? ` ${r.unmatchedCompletions} unmatched completion(s) so far this month.` : ""}`;
+              })
+            }
+            className="btn-secondary px-3 py-1.5 text-xs"
+          >
+            {busy === "generate-early" ? "Generating…" : "2. Make early drafts"}
           </button>
         </div>
       </div>

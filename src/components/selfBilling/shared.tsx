@@ -12,6 +12,7 @@ export type Invoice = {
   period: string;
   periodYear: number;
   periodMonth: number;
+  periodThrough: string | null;
   user: { id: string; name: string; email: string } | null;
   netPence: number;
   vatPence: number;

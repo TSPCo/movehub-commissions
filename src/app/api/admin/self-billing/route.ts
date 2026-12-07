@@ -4,7 +4,7 @@ import { getSession } from "@/lib/auth";
 import { generateDrafts, previousMonth } from "@/lib/selfBilling/generate";
 import { SelfBillingError, issueInvoice } from "@/lib/selfBilling/lifecycle";
 import { invoiceInclude, serializeAgreement, serializeInvoice } from "@/lib/selfBilling/serialize";
-import { formatDateOnly, issueDeadline } from "@/lib/selfBilling/workingDays";
+import { formatDateOnly, issueDeadline, londonDate } from "@/lib/selfBilling/workingDays";
 import { monthLabel } from "@/lib/selfBilling/lines";
 
 // Admin-only (proxy.ts guards /api/admin/*).
@@ -58,11 +58,11 @@ export async function GET() {
   );
 }
 
-/** { action: "generate", year, month } or { action: "issue-all", ids } */
+/** { action: "generate", year, month }, { action: "generate-early", through: "YYYY-MM-DD" } or { action: "issue-all", ids } */
 export async function POST(request: Request) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  const body = (await request.json().catch(() => ({}))) as { action?: string; year?: number; month?: number; ids?: string[] };
+  const body = (await request.json().catch(() => ({}))) as { action?: string; year?: number; month?: number; through?: string; ids?: string[] };
 
   if (body.action === "generate") {
     const y = Number(body.year);
@@ -71,6 +71,21 @@ export async function POST(request: Request) {
     const now = new Date();
     if (Date.UTC(y, m, 1) > now.getTime()) return NextResponse.json({ error: "That month hasn't finished yet" }, { status: 400 });
     return NextResponse.json(await generateDrafts(y, m));
+  }
+
+  // Early part-month invoices (e.g. the pre-Christmas run): everything dated
+  // from the 1st up to and including `through`, which must be today or earlier
+  // (UK date) and not the month's last day (that's just the normal run).
+  if (body.action === "generate-early") {
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(body.through ?? "");
+    if (!match) return NextResponse.json({ error: "Pick the last day to include" }, { status: 400 });
+    const [y, m, d] = match.slice(1).map(Number);
+    const through = new Date(Date.UTC(y, m - 1, d));
+    if (through.getUTCMonth() !== m - 1) return NextResponse.json({ error: "That isn't a real date" }, { status: 400 });
+    const today = londonDate(new Date());
+    if (through.getTime() > Date.UTC(today.y, today.m - 1, today.d)) return NextResponse.json({ error: "The last day can't be in the future" }, { status: 400 });
+    if (new Date(through.getTime() + 86400000).getUTCMonth() !== m - 1) return NextResponse.json({ error: "That's the last day of the month — use Generate drafts for a whole month instead" }, { status: 400 });
+    return NextResponse.json(await generateDrafts(y, m, undefined, through));
   }
 
   if (body.action === "issue-all" && Array.isArray(body.ids)) {

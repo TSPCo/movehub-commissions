@@ -28,13 +28,19 @@ export async function getTeamLeaderScheme(userId: string): Promise<TeamLeaderSch
  */
 export async function getTeamLeaderMonths(
   scheme: TeamLeaderScheme,
-  until: { year: number; month: number } = { year: new Date().getUTCFullYear(), month: new Date().getUTCMonth() + 1 }
+  until: { year: number; month: number } = { year: new Date().getUTCFullYear(), month: new Date().getUTCMonth() + 1 },
+  /** Ignore completions on/after this (an early part-month invoice's cutoff). */
+  before?: Date
 ): Promise<TeamLeaderMonth[]> {
-  const months = schemeMonths(scheme, until.year, until.month);
+  const cap = (d: Date) => (before && before < d ? before : d);
+  const months = schemeMonths(scheme, until.year, until.month).filter((m) => {
+    const w = schemeWindowInMonth(scheme, m.year, m.month)!;
+    return !before || w.start < before;
+  });
   if (months.length === 0) return [];
   const last = schemeWindowInMonth(scheme, months[months.length - 1].year, months[months.length - 1].month)!;
   const completions = await db.completedMatter.findMany({
-    where: { completionDate: { gte: scheme.startDate, lt: last.endExclusive } },
+    where: { completionDate: { gte: scheme.startDate, lt: cap(last.endExclusive) } },
     select: { completionDate: true },
   });
   const countByMonth = new Map<MonthKey, number>();
@@ -46,7 +52,7 @@ export async function getTeamLeaderMonths(
     const w = schemeWindowInMonth(scheme, year, month)!;
     const count = countByMonth.get(monthKey(year, month)) ?? 0;
     const fee = tieredFee(count, scheme.bands);
-    return { year, month, from: w.start, endExclusive: w.endExclusive, count, feePence: fee.totalPence, portions: fee.portions };
+    return { year, month, from: w.start, endExclusive: cap(w.endExclusive), count, feePence: fee.totalPence, portions: fee.portions };
   });
 }
 

@@ -120,3 +120,41 @@ test("team leader fee already fully invoiced adds nothing; lower than invoiced w
   assert.equal(r.lines.length, 0);
   assert.match(r.warnings.join(" "), /December 2026's team leader fee now works out lower/);
 });
+
+// ─── Early (part-month) invoice, e.g. the pre-Christmas run to 18 Dec ────────
+// Month-start files 30 → target 10; £100 per completion; 10% uplift.
+const dec = monthKey(2026, 12);
+const comps = (n: number, from = 1) =>
+  Array.from({ length: n }, (_, i) => ({ id: `c${from + i}`, address: `${from + i} Road`, postcode: null, completionDate: d(`2026-12-${String(Math.min(from + i, 28)).padStart(2, "0")}`) }));
+const bonusOf = (r: ReturnType<typeof buildLines>) => r.lines.find((l) => l.type === "PERFORMANCE_BONUS");
+const early = (n: number) =>
+  buildLines(base({ periodThrough: new Date(Date.UTC(2026, 11, 18)), unbilledCompletions: comps(n), completionCountByMonth: new Map([[dec, n]]), snapshotByMonth: new Map([[dec, 30]]) }));
+const rest = (total: number, firstPart: number, billedUplift: number) =>
+  buildLines(
+    base({
+      unbilledCompletions: comps(total - firstPart, 19),
+      completionCountByMonth: new Map([[dec, total]]),
+      snapshotByMonth: new Map([[dec, 30]]),
+      upliftBilledByMonth: new Map(billedUplift ? [[dec, billedUplift]] : []),
+    })
+  );
+
+test("early run: target hit by the 18th pays the bonus so far; the normal run tops it up to the full month", () => {
+  const p1 = early(12);
+  assert.equal(bonusOf(p1)?.amountPence, 12000); // 10% of £1,200
+  assert.match(bonusOf(p1)!.description, /December 2026 \(1–18 Dec\): 12 completions/);
+  const p2 = rest(15, 12, 12000);
+  assert.equal(p2.lines.filter((l) => l.type === "COMPLETION").length, 3);
+  assert.equal(bonusOf(p2)?.amountPence, 3000); // full month £1,500 → £150, less £120 already invoiced
+  assert.match(bonusOf(p2)!.description, /15 completions .*top-up \(£120\.00 already invoiced\)/);
+});
+
+test("early run: target not hit by the 18th but hit by month end gets the whole bonus on the normal run", () => {
+  assert.equal(bonusOf(early(8)), undefined);
+  assert.equal(bonusOf(rest(11, 8, 0))?.amountPence, 11000); // 10% of £1,100
+});
+
+test("early run: target never hit means no bonus on either invoice", () => {
+  assert.equal(bonusOf(early(8)), undefined);
+  assert.equal(bonusOf(rest(9, 8, 0)), undefined);
+});

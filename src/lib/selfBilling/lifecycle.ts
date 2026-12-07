@@ -10,7 +10,7 @@ import {
   selfBilledQueryAnsweredEmail,
 } from "@/lib/emailTemplates";
 import { MOVE_HUB, type Supplier } from "./agreementText";
-import { monthLabel, totals } from "./lines";
+import { periodLabel, totals } from "./lines";
 import { renderInvoicePdf } from "./pdf";
 import { formatDateOnly, isDeemedAccepted, paymentDue, queryDeadline } from "./workingDays";
 import { generateDrafts } from "./generate";
@@ -83,6 +83,7 @@ export async function issueInvoice(id: string, adminId: string) {
       issuedAt: now,
       periodYear: inv.periodYear,
       periodMonth: inv.periodMonth,
+      periodThrough: inv.periodThrough,
       supplier,
       lines: inv.lines.map((l) => ({ description: l.description, completionDate: l.completionDate, amountPence: l.amountPence })),
       ...t,
@@ -109,7 +110,8 @@ export async function issueInvoice(id: string, adminId: string) {
   const email = selfBilledIssuedEmail({
     name: inv.user.name ?? inv.user.email,
     number: issued.number!,
-    period: monthLabel(inv.periodYear, inv.periodMonth),
+    period: periodLabel(inv.periodYear, inv.periodMonth, inv.periodThrough),
+    early: inv.kind === "INVOICE" && Boolean(inv.periodThrough),
     total: formatPence(issued.grossPence),
     queryBy: formatDateOnly(queryDeadline(now)),
     url: `${appUrl()}/self-billing`,
@@ -182,7 +184,7 @@ export async function voidAndRegenerate(id: string, reason: string, regenerate: 
     await tx.selfBilledInvoice.update({ where: { id }, data: { status: "VOID", voidedAt: new Date(), voidReason: reason.trim().slice(0, 500) || null } });
   });
   if (!regenerate || !inv.userId) return null;
-  const summary = await generateDrafts(inv.periodYear, inv.periodMonth, inv.userId);
+  const summary = await generateDrafts(inv.periodYear, inv.periodMonth, inv.userId, inv.periodThrough);
   const created = summary.created[0];
   if (created && inv.status === "QUERIED") {
     await db.selfBilledInvoice.update({ where: { id: created.invoiceId }, data: { replacesInvoiceId: id } });
@@ -223,6 +225,7 @@ export async function createCreditNote(originalId: string, adminId: string, amou
       kind: "CREDIT_NOTE",
       periodYear: orig.periodYear,
       periodMonth: orig.periodMonth,
+      periodThrough: orig.periodThrough,
       originalInvoiceId: orig.id,
       lines: { create: [{ type: "ADJUSTMENT", description: `Credit against ${orig.number} — ${reason.trim().slice(0, 300)}`, amountPence: -amountPence }] },
     },

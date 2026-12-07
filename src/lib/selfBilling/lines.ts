@@ -13,6 +13,12 @@ export const monthKeyOf = (d: Date): MonthKey => monthKey(d.getUTCFullYear(), d.
 export const monthLabel = (year: number, month: number) =>
   new Date(Date.UTC(year, month - 1, 1)).toLocaleDateString("en-GB", { timeZone: "UTC", month: "long", year: "numeric" });
 
+/** "December 2026", or "December 2026 (1–18 Dec)" for an early part-month invoice. */
+export const periodLabel = (year: number, month: number, through?: Date | null) =>
+  through
+    ? `${monthLabel(year, month)} (1–${through.toLocaleDateString("en-GB", { timeZone: "UTC", day: "numeric", month: "short" })})`
+    : monthLabel(year, month);
+
 export type LineType = "COMPLETION" | "PERFORMANCE_BONUS" | "ADHOC_BONUS" | "REFERRAL_FEE" | "ADJUSTMENT" | "TEAM_LEADER_FEE";
 
 export type DraftLine = {
@@ -30,6 +36,8 @@ export type DraftLine = {
 export type LinesInput = {
   periodYear: number;
   periodMonth: number;
+  /** Early part-month invoice: the last day covered (UTC midnight). */
+  periodThrough?: Date | null;
   /** Completions not yet on any invoice, already limited to the agreement window and before the period end. */
   unbilledCompletions: { id: string; address: string; postcode: string | null; completionDate: Date }[];
   /** Bonuses not yet on any invoice, limited the same way. */
@@ -67,6 +75,8 @@ export function buildLines(input: LinesInput): LinesResult {
   const warnings: string[] = [];
   const { periodYear, periodMonth, settings } = input;
   const periodKey = monthKey(periodYear, periodMonth);
+  // The period's own month reads "December 2026 (1–18 Dec)" on an early invoice.
+  const label = (y: number, m: number) => (monthKey(y, m) === periodKey ? periodLabel(y, m, input.periodThrough) : monthLabel(y, m));
 
   const completions = [...input.unbilledCompletions].sort((a, b) => a.completionDate.getTime() - b.completionDate.getTime());
   for (const c of completions) {
@@ -98,7 +108,7 @@ export function buildLines(input: LinesInput): LinesResult {
       const topUp = (input.upliftBilledByMonth.get(key) ?? 0) > 0;
       lines.push({
         type: "PERFORMANCE_BONUS",
-        description: `Performance bonus — ${monthLabel(y, m)}: ${count} completion${count === 1 ? "" : "s"} against a target of ${calc.bonusThreshold} (${settings.bonusUpliftPercent}% uplift)${topUp ? ", top-up after a late completion" : ""}`,
+        description: `Performance bonus — ${label(y, m)}: ${count} completion${count === 1 ? "" : "s"} against a target of ${calc.bonusThreshold} (${settings.bonusUpliftPercent}% uplift)${topUp ? `, top-up (£${((input.upliftBilledByMonth.get(key) ?? 0) / 100).toFixed(2)} already invoiced)` : ""}`,
         amountPence: due,
         forYear: y,
         forMonth: m,
@@ -117,7 +127,7 @@ export function buildLines(input: LinesInput): LinesResult {
       const partial = t.from.getUTCDate() !== 1 ? ` from ${fmtDate(t.from)}` : "";
       lines.push({
         type: "TEAM_LEADER_FEE",
-        description: `Team leader fee — ${monthLabel(t.year, t.month)}: ${t.count} team completion${t.count === 1 ? "" : "s"}${partial} (${describePortions(t.portions)})${billed > 0 ? `, top-up after late completions (£${(billed / 100).toFixed(2)} already invoiced)` : ""}`,
+        description: `Team leader fee — ${label(t.year, t.month)}: ${t.count} team completion${t.count === 1 ? "" : "s"}${partial} (${describePortions(t.portions)})${billed > 0 ? `, top-up (£${(billed / 100).toFixed(2)} already invoiced)` : ""}`,
         amountPence: due,
         forYear: t.year,
         forMonth: t.month,

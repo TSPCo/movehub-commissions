@@ -377,6 +377,11 @@ model SelfBilledInvoice {
   number      String?
   periodYear  Int
   periodMonth Int
+  // Early (part-month) invoice, e.g. the pre-Christmas run: the last day it
+  // covers (UTC midnight). Null = the normal whole-month invoice. An early
+  // invoice doesn't stop the month's normal run, which bills what's left and
+  // tops up that month's performance bonus / team leader fee.
+  periodThrough DateTime?
 
   netPence       Int    @default(0)
   vatPence       Int    @default(0)
