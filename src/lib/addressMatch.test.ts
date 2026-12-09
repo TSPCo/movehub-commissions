@@ -128,3 +128,16 @@ test("formatPostcode puts the space back", () => {
   assert.equal(formatPostcode("ST53QA"), "ST5 3QA");
   assert.equal(formatPostcode("NG199DJ"), "NG19 9DJ");
 });
+
+test("street name written as two words matches one word (and back)", () => {
+  // INV032: InTouch has "170 Goldenhill Road", the invoice "170 golden hill".
+  assert.ok(addressesMatch(line("170 golden hill, ST4 3DP"), matter("170 Goldenhill Road", "ST4 3DP")));
+  assert.ok(addressesMatch(line("170 Golden Hill Road"), matter("170 Goldenhill Road", "ST4 3DP")));
+  assert.ok(addressesMatch(line("170 Goldenhill Road, ST4 3DP"), matter("170 Golden Hill Road", "ST4 3DP")));
+  assert.ok(addressesMatch(line("170 Goldenhill"), matter("170 Golden Hill Road", "ST4 3DP")));
+});
+
+test("joining words does not let a different street through", () => {
+  assert.ok(!addressesMatch(line("170 Golden Lane"), matter("170 Goldenhill Road", "ST4 3DP")));
+  assert.ok(!addressesMatch(line("171 golden hill, ST4 3DP"), matter("170 Goldenhill Road", "ST4 3DP")));
+});

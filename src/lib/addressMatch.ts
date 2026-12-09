@@ -99,35 +99,60 @@ export function addressesMatch(invoiceLine: AddressLike, matter: AddressLike): b
   return matchAddress(invoiceLine, matter)?.kind === "exact";
 }
 
+/** Each pair of neighbouring words run together ("golden hill" → "goldenhill"). */
+function joinedPairs(words: string[]): string[] {
+  const out: string[] = [];
+  for (let i = 0; i + 1 < words.length; i++) {
+    if (!/\d/.test(words[i]) && !/\d/.test(words[i + 1])) out.push(words[i] + words[i + 1]);
+  }
+  return out;
+}
+
 function addressTextMatches(invoiceLine: AddressLike, matter: AddressLike, postcodeAgrees: boolean): boolean {
-  const invTokens = new Set(tokens(invoiceLine.address));
+  const invTokenList = tokens(invoiceLine.address);
+  const invTokens = new Set(invTokenList);
   const matterTokens = tokens(matter.address);
 
   const matterNumbers = matterTokens.filter((t) => /\d/.test(t));
   if (matterNumbers.some((n) => !invTokens.has(n))) return false;
 
-  const matterWords = matterTokens.filter((t) => !/\d/.test(t) && t.length > 2);
-  if (matterWords.length === 0) return matterNumbers.length > 0 && postcodeAgrees;
+  // Street names get written as one word or two ("Goldenhill" / "Golden Hill"),
+  // so words run together on either side also count — but only as an exact
+  // match, never with typo tolerance (Hill Lane must not become Mill Lane).
+  const invWords = [...invTokens];
+  const invHas = (w: string) => invWords.some((t) => wordsClose(t, w));
+  const invExact = new Set([...invTokens, ...joinedPairs(invTokenList)]);
+  const covered = new Set<number>();
+  matterTokens.forEach((t, i) => {
+    if (/\d/.test(t)) return;
+    if (invHas(t) || invExact.has(t)) covered.add(i);
+    const next = matterTokens[i + 1];
+    if (next && !/\d/.test(next) && invExact.has(t + next)) {
+      covered.add(i);
+      covered.add(i + 1);
+    }
+  });
+
+  const matterWordIdx = matterTokens.map((t, i) => i).filter((i) => !/\d/.test(matterTokens[i]) && matterTokens[i].length > 2);
+  if (matterWordIdx.length === 0) return matterNumbers.length > 0 && postcodeAgrees;
 
   // The street name is the first word after the house number; the town word
   // alone must never be enough (31 Mill Lane ≠ 31 Hoplands Road, same town).
   const lastNumberAt = matterTokens.map((t) => /\d/.test(t)).lastIndexOf(true);
-  const streetKey = matterTokens.slice(lastNumberAt + 1).find((t) => !/\d/.test(t) && t.length > 2);
-  const invWords = [...invTokens];
-  const invHas = (w: string) => invWords.some((t) => wordsClose(t, w));
-  if (streetKey && !invHas(streetKey)) return false;
+  const streetKeyIdx = matterWordIdx.find((i) => i > lastNumberAt);
+  if (streetKeyIdx !== undefined && !covered.has(streetKeyIdx)) return false;
 
   // Same postcode and same numbers already pins the property down to a handful
   // of doors, so one shared word is enough.
-  if (postcodeAgrees) return matterWords.some(invHas);
+  if (postcodeAgrees) return matterWordIdx.some((i) => covered.has(i));
 
   // Without a postcode a missing street type ("118 Hiltingbury" for "118
   // Hiltingbury Road") is fine, but a different one (Road vs View) is not.
-  const invHasType = invWords.some((t) => STREET_TYPES.has(t));
-  const matterTypes = matterWords.filter((w) => STREET_TYPES.has(w));
+  const invHasType = [...invTokens].some((t) => STREET_TYPES.has(t));
+  const matterTypes = matterWordIdx.map((i) => matterTokens[i]).filter((w) => STREET_TYPES.has(w));
   if (invHasType && matterTypes.length > 0 && !matterTypes.some((t) => invTokens.has(t))) return false;
 
-  const expected = invHasType ? matterWords : matterWords.filter((w) => !STREET_TYPES.has(w));
-  const needed = expected.length > 0 ? expected : matterWords;
-  return needed.filter(invHas).length / needed.length >= 0.6;
+  const expected = invHasType ? matterWordIdx : matterWordIdx.filter((i) => !STREET_TYPES.has(matterTokens[i]));
+  const needed = expected.length > 0 ? expected : matterWordIdx;
+  return needed.filter((i) => covered.has(i)).length / needed.length >= 0.6;
 }
