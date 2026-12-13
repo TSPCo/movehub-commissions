@@ -1,5 +1,6 @@
 import { db } from "@/lib/db";
-import { getOpenFileCountsByFeeEarner } from "@/lib/intouch";
+import { getOpenFileCountsByUser } from "@/lib/intouch";
+import { makeFeeEarnerResolver } from "@/lib/feeEarnerMatch";
 
 export interface SnapshotSummary {
   year: number;
@@ -28,16 +29,16 @@ export async function runMonthlySnapshot(opts: { year?: number; month?: number; 
   // in InTouch, and would otherwise never get a "files at start" baseline at all.
   const users = await db.user.findMany({
     where: { status: { not: "DISABLED" }, intouchFeeEarnerName: { not: null } },
-    select: { id: true, intouchFeeEarnerName: true },
+    select: { id: true, email: true, intouchFeeEarnerName: true },
   });
 
-  const counts = await getOpenFileCountsByFeeEarner();
+  const counts = await getOpenFileCountsByUser(makeFeeEarnerResolver(users));
 
   let created = 0;
   let alreadyExisted = 0;
 
   for (const user of users) {
-    const fileCountAtStart = counts.get(user.intouchFeeEarnerName!.trim()) ?? 0;
+    const fileCountAtStart = counts.get(user.id) ?? 0;
 
     if (opts.force) {
       await db.monthlySnapshot.upsert({

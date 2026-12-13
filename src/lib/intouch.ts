@@ -18,6 +18,7 @@ export interface IntouchMatter {
   addressLine4?: string;
   postcode?: string;
   feeEarnerFullName?: string;
+  feeEarnerEmail?: string;
   feeEarnerTeamName?: string;
 }
 
@@ -168,15 +169,23 @@ export async function getCompletionDate(matterGuid: string): Promise<Date | null
   return new Date(completionTask.completedOn);
 }
 
-/** Current open-matter count per InTouch fee earner — same query sales-progression's dashboard uses, just kept locally so this app's month-start snapshots don't depend on that app. */
-export async function getOpenFileCountsByFeeEarner(): Promise<Map<string, number>> {
+/**
+ * Current open-matter count per staff member — same query sales-progression's
+ * dashboard uses, just kept locally so this app's month-start snapshots don't
+ * depend on that app. Each open matter is attributed with `resolveUser`
+ * (fee-earner email first, then name), so someone who appears under two
+ * names in InTouch gets one combined count.
+ */
+export async function getOpenFileCountsByUser(
+  resolveUser: (name: string | null | undefined, email: string | null | undefined) => string | null
+): Promise<Map<string, number>> {
   const matters = await fetchMoveHubMatters();
   const counts = new Map<string, number>();
   for (const matter of matters) {
     if (matter.state !== "Open") continue;
-    const feeEarner = matter.feeEarnerFullName?.trim();
-    if (!feeEarner) continue;
-    counts.set(feeEarner, (counts.get(feeEarner) ?? 0) + 1);
+    const userId = resolveUser(matter.feeEarnerFullName, matter.feeEarnerEmail);
+    if (!userId) continue;
+    counts.set(userId, (counts.get(userId) ?? 0) + 1);
   }
   return counts;
 }
@@ -187,6 +196,7 @@ export interface CompletedMatterFound {
   address: string;
   postcode: string | null;
   handlerName: string | null;
+  handlerEmail: string | null;
   completionDate: Date;
 }
 
@@ -215,9 +225,10 @@ export interface CompletionSyncSummary {
 export async function fetchNewlyCompletedMatters(
   alreadyImportedGuids: Set<string>,
   sinceDate: Date | null,
-  onCompletionFound: (matter: CompletedMatterFound) => Promise<void>
+  onCompletionFound: (matter: CompletedMatterFound) => Promise<void>,
+  prefetchedMatters?: IntouchMatter[]
 ): Promise<CompletionSyncSummary> {
-  const matters = await fetchMoveHubMatters();
+  const matters = prefetchedMatters ?? (await fetchMoveHubMatters());
   const toCheck = matters.filter((m) => !alreadyImportedGuids.has(m.guid));
 
   let found = 0;
@@ -240,6 +251,7 @@ export async function fetchNewlyCompletedMatters(
             address: matter.addressLine1?.trim() || matter.reference,
             postcode: matter.postcode?.trim() || null,
             handlerName: matter.feeEarnerFullName?.trim() || null,
+            handlerEmail: matter.feeEarnerEmail?.trim() || null,
             completionDate,
           });
           found++;
