@@ -29,6 +29,8 @@ Runs on [http://localhost:3460](http://localhost:3460). Seeded admin: `admin@mov
 5. **Team Overview** (admin only) — the same breakdown for every team member at once, plus the combined total owed, and a list of any unattributed completions with a manual "assign to" picker.
 6. **Settings** (admin only) — the commission-per-matter amount, bonus uplift percentage, the bonus threshold fraction (default 1/3, rounded down), and a cutoff date so the completion sync never imports historical completions from before this scheme started.
 
+7. **Xero export** (admin only) — downloads issued self-billed invoices, credit notes and uploaded staff invoices as a CSV for Xero's **Purchases → Bills → Import from CSV** (choose **tax exclusive**; bills arrive as drafts). Uploaded invoices need their number, date and VAT confirmed first: the page can read them from the file (needs `ANTHROPIC_API_KEY`). Exported invoices are marked so the next export only has new ones. Logic is in `src/lib/xero/`.
+
 ## InTouch integration
 
 Requires `INTOUCH_API_KEY` — same account-level key as `movehub-invoicing`, `sales-progression`, and `tspc-invoicing`. InTouch enforces a **60 requests/60 seconds limit shared across all of these apps**, not per app — `src/lib/intouch.ts` throttles to ~57 req/min centrally in `intouchFetch`, matching the fix applied to the other three apps. Without the key, sync buttons return a 503 and nothing else is affected.
