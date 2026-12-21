@@ -64,7 +64,8 @@ export interface Extraction {
 const toPence = (pounds: number | null | undefined) =>
   typeof pounds === "number" && Number.isFinite(pounds) ? Math.round(pounds * 100) : null;
 
-export async function extractInvoice(fileData: Buffer, mimeType: string): Promise<Extraction | null> {
+/** Asks the AI reader for JSON about an uploaded file. Null if the reply isn't JSON. */
+export async function askAboutInvoiceFile(fileData: Buffer, mimeType: string, prompt: string): Promise<unknown> {
   const apiKey = process.env.ANTHROPIC_API_KEY;
   if (!apiKey) throw new InvoiceCheckUnavailableError("ANTHROPIC_API_KEY is not configured");
 
@@ -81,18 +82,21 @@ export async function extractInvoice(fileData: Buffer, mimeType: string): Promis
   const response = await anthropic.messages.create({
     model: EXTRACTION_MODEL,
     max_tokens: 2048,
-    messages: [{ role: "user", content: [fileBlock, { type: "text", text: EXTRACTION_PROMPT }] }],
+    messages: [{ role: "user", content: [fileBlock, { type: "text", text: prompt }] }],
   });
 
   const text = response.content.map((b) => (b.type === "text" ? b.text : "")).join("");
   const json = text.replace(/^```(?:json)?\s*|\s*```$/g, "").trim();
   try {
-    const parsed = JSON.parse(json);
-    if (!Array.isArray(parsed?.lines)) return null;
-    return parsed as Extraction;
+    return JSON.parse(json);
   } catch {
     return null;
   }
+}
+
+export async function extractInvoice(fileData: Buffer, mimeType: string): Promise<Extraction | null> {
+  const parsed = (await askAboutInvoiceFile(fileData, mimeType, EXTRACTION_PROMPT)) as Extraction | null;
+  return Array.isArray(parsed?.lines) ? parsed : null;
 }
 
 /**

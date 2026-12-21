@@ -212,6 +212,14 @@ model StaffInvoice {
   checkResult Json?
   checkedAt   DateTime?
 
+  // For the Xero export (src/lib/xero): read from the uploaded file, then
+  // checked by an admin. Nothing is exported until detailsConfirmedAt is set.
+  invoiceNumber      String?
+  invoiceDate        DateTime? // UTC midnight
+  vatPence           Int? // part of amountPence, which includes any VAT
+  detailsConfirmedAt DateTime?
+  xeroExportedAt     DateTime?
+
   // Both SetNull (not the invoice's own delete) so a payment record — real
   // financial history — outlives either the staff member's login or the
   // admin who happened to upload it, same precedent as CompletedMatter.
@@ -409,6 +417,9 @@ model SelfBilledInvoice {
   supplierSnapshot Json?
   customerSnapshot Json?
   pdfData          Bytes?
+
+  // Last included in a Xero export (src/lib/xero). Null = not exported yet.
+  xeroExportedAt DateTime?
 
   originalInvoiceId String?
   replacesInvoiceId String?
