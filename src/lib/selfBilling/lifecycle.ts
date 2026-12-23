@@ -112,6 +112,7 @@ export async function issueInvoice(id: string, adminId: string) {
     number: issued.number!,
     period: periodLabel(inv.periodYear, inv.periodMonth, inv.periodThrough),
     early: inv.kind === "INVOICE" && Boolean(inv.periodThrough),
+    catchUp: inv.agreementId === null,
     total: formatPence(issued.grossPence),
     queryBy: formatDateOnly(queryDeadline(now)),
     url: `${appUrl()}/self-billing`,
@@ -184,7 +185,7 @@ export async function voidAndRegenerate(id: string, reason: string, regenerate: 
     await tx.selfBilledInvoice.update({ where: { id }, data: { status: "VOID", voidedAt: new Date(), voidReason: reason.trim().slice(0, 500) || null } });
   });
   if (!regenerate || !inv.userId) return null;
-  const summary = await generateDrafts(inv.periodYear, inv.periodMonth, inv.userId, inv.periodThrough);
+  const summary = await generateDrafts(inv.periodYear, inv.periodMonth, inv.userId, inv.periodThrough, inv.agreementId === null);
   const created = summary.created[0];
   if (created && inv.status === "QUERIED") {
     await db.selfBilledInvoice.update({ where: { id: created.invoiceId }, data: { replacesInvoiceId: id } });

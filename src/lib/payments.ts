@@ -107,12 +107,14 @@ export async function getCreditedPence(userId: string): Promise<number> {
  * whole calendar months, so "is this month covered" is all that's needed.
  */
 export async function getUploadAllowancePence(userId: string): Promise<{ allowancePence: number; hasAgreement: boolean }> {
-  const [agreements, snapshots, completions, bonuses, uploaded, settings, tlScheme] = await Promise.all([
+  const [agreements, snapshots, completions, bonuses, uploaded, caughtUp, settings, tlScheme] = await Promise.all([
     db.selfBillingAgreement.findMany({ where: { userId }, select: { startDate: true, endDate: true } }),
     db.monthlySnapshot.findMany({ where: { userId } }),
     db.completedMatter.findMany({ where: { userId }, select: { completionDate: true } }),
     db.bonusPayment.findMany({ where: { userId }, select: { amountPence: true, awardedAt: true } }),
     db.staffInvoice.aggregate({ where: { userId }, _sum: { amountPence: true } }),
+    // Catch-up self-bills cover months outside any agreement, so they use up the allowance too.
+    db.selfBilledInvoice.aggregate({ where: { userId, kind: "INVOICE", agreementId: null, status: { not: "VOID" } }, _sum: { netPence: true } }),
     getSettings(),
     getTeamLeaderScheme(userId),
   ]);
@@ -147,5 +149,5 @@ export async function getUploadAllowancePence(userId: string): Promise<{ allowan
       if (!covered(new Date(Date.UTC(m.year, m.month - 1, 1)))) earned += m.feePence;
     }
   }
-  return { allowancePence: earned - (uploaded._sum.amountPence ?? 0), hasAgreement: agreementsInEffect.length > 0 };
+  return { allowancePence: earned - (uploaded._sum.amountPence ?? 0) - (caughtUp._sum.netPence ?? 0), hasAgreement: agreementsInEffect.length > 0 };
 }

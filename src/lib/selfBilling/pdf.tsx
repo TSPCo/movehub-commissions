@@ -120,8 +120,10 @@ function InvoiceDoc({ inv }: { inv: PdfInvoice }) {
         </View>
 
         <Text style={s.footer} fixed>
-          Raised by {MOVE_HUB.legalName} on behalf of {sup.legalName} ({supplierAddress(sup)}) under a self-billing agreement
-          {inv.agreement ? ` running ${dUtc(inv.agreement.startDate)} to ${dUtc(inv.agreement.endDate)}` : ""}. The supplier will not issue their own invoice for these services.
+          Raised by {MOVE_HUB.legalName} on behalf of {sup.legalName} ({supplierAddress(sup)})
+          {inv.agreement
+            ? ` under a self-billing agreement running ${dUtc(inv.agreement.startDate)} to ${dUtc(inv.agreement.endDate)}`
+            : ", as a one-off for work completed before the supplier's self-billing agreement starts"}. The supplier will not issue their own invoice for these services.
         </Text>
       </Page>
     </Document>

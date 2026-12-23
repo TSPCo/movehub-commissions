@@ -155,7 +155,24 @@ export function AdminSelfBillingClient() {
           >
             {busy === "generate-early" ? "Generating…" : "2. Make early drafts"}
           </button>
+          <button
+            disabled={!!busy || !earlyThrough}
+            onClick={() =>
+              confirm(`Make one-off catch-up drafts for everyone whose agreement hasn't started, for everything not yet invoiced up to and including ${new Date(earlyThrough + "T00:00:00Z").toLocaleDateString("en-GB", { timeZone: "UTC", day: "numeric", month: "long", year: "numeric" })}? Nothing is sent until you issue them.`) &&
+              run("generate-catch-up", async () => {
+                const r = await post("/api/admin/self-billing", { action: "generate-catch-up", through: earlyThrough });
+                const skipped = r.skipped.length ? ` ${r.skipped.length} skipped (${r.skipped.map((s: { name: string; reason: string }) => `${s.name}: ${s.reason}`).join("; ")}).` : "";
+                return `Created ${r.created.length} catch-up draft${r.created.length === 1 ? "" : "s"}.${skipped}`;
+              })
+            }
+            className="btn-secondary px-3 py-1.5 text-xs"
+          >
+            {busy === "generate-catch-up" ? "Generating…" : "Make catch-up drafts"}
+          </button>
         </div>
+        <p className="text-xs" style={{ color: "var(--text-muted)" }}>
+          Catch-up drafts are for people who signed too late to be in a run: one-off invoices for completions dated before their agreement starts.
+        </p>
       </div>
 
       {error && <p className="text-sm" style={{ color: "var(--danger)" }}>{error}</p>}

@@ -5,12 +5,30 @@ import { monthRange } from "@/lib/date";
 import { missingInvoiceFields } from "@/lib/staffDetails";
 import { getTeamLeaderMonths, getTeamLeaderScheme } from "@/lib/teamLeaderFeeDb";
 import { buildLines, monthKey, monthKeyOf, monthLabel, periodLabel, type MonthKey } from "./lines";
+import { londonDate } from "./workingDays";
 
 /** Previous calendar month (UTC), the one the cron invoices on/after the 1st. */
 export function previousMonth(now = new Date()) {
   const y = now.getUTCFullYear();
   const m = now.getUTCMonth() + 1;
   return m === 1 ? { year: y - 1, month: 12 } : { year: y, month: m - 1 };
+}
+
+/**
+ * Catch-up run for everything up to and including `through` ("YYYY-MM-DD", not
+ * in the future). The month's last day makes ordinary whole-month invoices.
+ * Returns an error message if the date is no good.
+ */
+export async function generateCatchUp(through: string): Promise<GenerateSummary | string> {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(through);
+  if (!match) return "Pick the last day to include";
+  const [y, m, d] = match.slice(1).map(Number);
+  const day = new Date(Date.UTC(y, m - 1, d));
+  if (day.getUTCMonth() !== m - 1) return "That isn't a real date";
+  const today = londonDate(new Date());
+  if (day.getTime() > Date.UTC(today.y, today.m - 1, today.d)) return "The last day can't be in the future";
+  const isMonthEnd = new Date(day.getTime() + 86400000).getUTCMonth() !== m - 1;
+  return generateDrafts(y, m, undefined, isMonthEnd ? null : day, true);
 }
 
 type Window = { start: Date; endExclusive: Date };
@@ -33,8 +51,13 @@ export type GenerateSummary = {
  * performance bonus and team leader fee are worked out on the month so far.
  * An early invoice doesn't block the month's normal run, which then bills
  * what's left and tops the bonus / fee up to the full month's figure.
+ *
+ * `catchUp` makes one-off invoices for people whose first agreement starts
+ * after this period (they signed too late to be in the run): everything not yet
+ * billed that's dated before that agreement. These have no agreementId, which
+ * is how the PDF, email, regenerate and upload cap recognise them.
  */
-export async function generateDrafts(year: number, month: number, onlyUserId?: string, through?: Date | null): Promise<GenerateSummary> {
+export async function generateDrafts(year: number, month: number, onlyUserId?: string, through?: Date | null, catchUp = false): Promise<GenerateSummary> {
   const { start: periodStart, end: monthEnd } = monthRange(year, month);
   if (through && (through < periodStart || through >= monthEnd)) throw new Error("An early invoice's last day must be inside its month");
   // Everything below is "before periodEnd": the month end, or the day after an early cutoff.
@@ -43,7 +66,7 @@ export async function generateDrafts(year: number, month: number, onlyUserId?: s
   const settings = await getSettings();
 
   const agreements = await db.selfBillingAgreement.findMany({
-    where: { userId: onlyUserId ? onlyUserId : { not: null }, startDate: { lt: periodEnd } },
+    where: { userId: onlyUserId ? onlyUserId : { not: null }, ...(catchUp ? {} : { startDate: { lt: periodEnd } }) },
     orderBy: { startDate: "asc" },
   });
   const byUser = new Map<string, typeof agreements>();
@@ -55,7 +78,10 @@ export async function generateDrafts(year: number, month: number, onlyUserId?: s
 
   const summary: GenerateSummary = { year, month, created: [], skipped: [], unmatchedCompletions };
 
-  for (const [userId, userAgreements] of byUser) {
+  for (const [userId, allAgreements] of byUser) {
+    // One ended before it started never took effect, so it can't be caught up from.
+    const userAgreements = catchUp ? allAgreements.filter((a) => a.endDate >= a.startDate) : allAgreements;
+    if (catchUp && (userAgreements.length === 0 || userAgreements[0].startDate < periodEnd)) continue;
     const user = await db.user.findUnique({ where: { id: userId }, select: { name: true, email: true, staffDetails: true } });
     if (!user) continue;
     const name = user.name ?? user.email;
@@ -72,11 +98,27 @@ export async function generateDrafts(year: number, month: number, onlyUserId?: s
       continue;
     }
 
-    // Items are self-billed only if dated inside one of their agreements.
-    const windows: Window[] = userAgreements.map((a) => ({
-      start: a.startDate,
-      endExclusive: new Date(Math.min(a.endDate.getTime() + 86400000, periodEnd.getTime())),
-    }));
+    if (catchUp) {
+      // Uploads aren't linked to matters, so there's no safe way to tell what theirs already cover.
+      if (await db.staffInvoice.count({ where: { userId } })) {
+        summary.skipped.push({ userId, name, reason: "Has uploaded their own invoices, which may cover the same completions" });
+        continue;
+      }
+      // HMRC: VAT can't be self-billed without an agreement in force.
+      if (user.staffDetails?.vatRegistered) {
+        summary.skipped.push({ userId, name, reason: "VAT-registered, so can't be self-billed before their agreement starts" });
+        continue;
+      }
+    }
+
+    // Items are self-billed only if dated inside one of their agreements —
+    // or, for a catch-up, any time before the first one (it starts after periodEnd).
+    const windows: Window[] = catchUp
+      ? [{ start: new Date(0), endExclusive: periodEnd }]
+      : userAgreements.map((a) => ({
+          start: a.startDate,
+          endExclusive: new Date(Math.min(a.endDate.getTime() + 86400000, periodEnd.getTime())),
+        }));
     const inWindow = (d: Date) => windows.some((w) => d >= w.start && d < w.endExclusive);
     const covering = userAgreements.find((a) => a.startDate <= periodStart && a.endDate >= lastDay) ?? null;
 
@@ -175,7 +217,7 @@ export async function generateDrafts(year: number, month: number, onlyUserId?: s
       const inv = await tx.selfBilledInvoice.create({
         data: {
           userId,
-          agreementId: (covering ?? userAgreements[userAgreements.length - 1]).id,
+          agreementId: catchUp ? null : (covering ?? userAgreements[userAgreements.length - 1]).id,
           periodYear: year,
           periodMonth: month,
           periodThrough: through ?? null,

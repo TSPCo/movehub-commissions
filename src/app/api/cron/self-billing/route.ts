@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { sendEmail } from "@/lib/email";
 import { selfBillingDraftsReadyEmail } from "@/lib/emailTemplates";
-import { generateDrafts, previousMonth } from "@/lib/selfBilling/generate";
+import { generateCatchUp, generateDrafts, previousMonth } from "@/lib/selfBilling/generate";
 import { appUrl, applyDeemedAcceptance } from "@/lib/selfBilling/lifecycle";
 import { sendRenewalReminders } from "@/lib/selfBilling/agreements";
 import { formatDateOnly, issueDeadline } from "@/lib/selfBilling/workingDays";
@@ -15,11 +15,20 @@ import { monthLabel } from "@/lib/selfBilling/lines";
  *  2. Deemed acceptance: issued, no query after 5 working days → accepted.
  *  3. Renewal reminders 30 days before an agreement ends.
  * Same CRON_SECRET bearer check as the other cron routes.
+ *
+ * With ?catchUpThrough=YYYY-MM-DD it only makes catch-up drafts (see
+ * generateDrafts) and does none of the above. Drafts only: nothing is emailed.
  */
 export async function POST(request: NextRequest) {
   const secret = process.env.CRON_SECRET;
   if (!secret) return NextResponse.json({ error: "CRON_SECRET is not configured" }, { status: 503 });
   if (request.headers.get("authorization") !== `Bearer ${secret}`) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const catchUpThrough = request.nextUrl.searchParams.get("catchUpThrough");
+  if (catchUpThrough !== null) {
+    const r = await generateCatchUp(catchUpThrough);
+    return typeof r === "string" ? NextResponse.json({ error: r }, { status: 400 }) : NextResponse.json(r);
+  }
 
   const { year, month } = previousMonth();
   const drafts = await generateDrafts(year, month);

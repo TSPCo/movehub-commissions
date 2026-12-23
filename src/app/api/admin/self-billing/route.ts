@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { getSession } from "@/lib/auth";
-import { generateDrafts, previousMonth } from "@/lib/selfBilling/generate";
+import { generateCatchUp, generateDrafts, previousMonth } from "@/lib/selfBilling/generate";
 import { SelfBillingError, issueInvoice } from "@/lib/selfBilling/lifecycle";
 import { invoiceInclude, serializeAgreement, serializeInvoice } from "@/lib/selfBilling/serialize";
 import { formatDateOnly, issueDeadline, londonDate } from "@/lib/selfBilling/workingDays";
@@ -58,7 +58,7 @@ export async function GET() {
   );
 }
 
-/** { action: "generate", year, month }, { action: "generate-early", through: "YYYY-MM-DD" } or { action: "issue-all", ids } */
+/** { action: "generate", year, month }, { action: "generate-early", through: "YYYY-MM-DD" }, { action: "generate-catch-up", through } or { action: "issue-all", ids } */
 export async function POST(request: Request) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -86,6 +86,12 @@ export async function POST(request: Request) {
     if (through.getTime() > Date.UTC(today.y, today.m - 1, today.d)) return NextResponse.json({ error: "The last day can't be in the future" }, { status: 400 });
     if (new Date(through.getTime() + 86400000).getUTCMonth() !== m - 1) return NextResponse.json({ error: "That's the last day of the month — use Generate drafts for a whole month instead" }, { status: 400 });
     return NextResponse.json(await generateDrafts(y, m, undefined, through));
+  }
+
+  // One-off invoices for people who signed too late for a run (see generateDrafts).
+  if (body.action === "generate-catch-up") {
+    const r = await generateCatchUp(body.through ?? "");
+    return typeof r === "string" ? NextResponse.json({ error: r }, { status: 400 }) : NextResponse.json(r);
   }
 
   if (body.action === "issue-all" && Array.isArray(body.ids)) {
