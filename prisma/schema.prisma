@@ -182,6 +182,11 @@ model CompletedMatter {
   // voided (draft discarded or reissued).
   selfBilledLineId String?
 
+  // Set when an admin dismisses an unattributed completion that belongs to
+  // nobody on commission: it stops being flagged on Team Overview and in
+  // self-billing warnings. It still counts towards the team leader fee.
+  dismissedAt DateTime?
+
   user           User?                  @relation(fields: [userId], references: [id], onDelete: SetNull)
   selfBilledLine SelfBilledInvoiceLine? @relation("LineCompletions", fields: [selfBilledLineId], references: [id], onDelete: SetNull)
 

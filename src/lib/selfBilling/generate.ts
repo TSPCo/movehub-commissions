@@ -73,7 +73,7 @@ export async function generateDrafts(year: number, month: number, onlyUserId?: s
   for (const a of agreements) byUser.set(a.userId!, [...(byUser.get(a.userId!) ?? []), a]);
 
   const unmatchedCompletions = await db.completedMatter.count({
-    where: { userId: null, completionDate: { gte: periodStart, lt: periodEnd } },
+    where: { userId: null, dismissedAt: null, completionDate: { gte: periodStart, lt: periodEnd } },
   });
 
   const summary: GenerateSummary = { year, month, created: [], skipped: [], unmatchedCompletions };

@@ -25,7 +25,7 @@ export async function GET(request: NextRequest) {
     db.completedMatter.findMany({
       where: { completionDate: { gte: start, lt: end } },
       orderBy: { completionDate: "asc" },
-      select: { id: true, userId: true, address: true, postcode: true, handlerName: true, completionDate: true },
+      select: { id: true, userId: true, address: true, postcode: true, handlerName: true, completionDate: true, dismissedAt: true },
     }),
     getSettings(),
     db.teamLeaderFeeScheme.findMany(),
@@ -46,7 +46,7 @@ export async function GET(request: NextRequest) {
   for (const m of monthCompletions) {
     const row = { id: m.id, address: m.address, postcode: m.postcode, completionDate: m.completionDate.toISOString() };
     if (!m.userId) {
-      unmatched.push({ ...row, handlerName: m.handlerName });
+      if (!m.dismissedAt) unmatched.push({ ...row, handlerName: m.handlerName });
       continue;
     }
     const list = mattersByUser.get(m.userId) ?? [];

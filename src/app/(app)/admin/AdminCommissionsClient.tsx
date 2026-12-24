@@ -51,6 +51,8 @@ export function AdminCommissionsClient() {
   const [syncing, setSyncing] = useState(false);
   const [snapshotting, setSnapshotting] = useState(false);
   const [actionResult, setActionResult] = useState<string | null>(null);
+  const [dismissing, setDismissing] = useState(false);
+  const [lastDismissed, setLastDismissed] = useState<UnmatchedMatter | null>(null);
 
   const [year, month] = monthValue.split("-").map(Number);
 
@@ -77,6 +79,24 @@ export function AdminCommissionsClient() {
       else next.add(userId);
       return next;
     });
+  }
+
+  async function setDismissed(m: UnmatchedMatter, dismissed: boolean) {
+    setDismissing(true);
+    setActionResult(null);
+    const res = await fetch(`/api/admin/completions/${m.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ dismissed }),
+    }).catch(() => null);
+    setDismissing(false);
+    if (!res?.ok) {
+      const data = await res?.json().catch(() => null);
+      setActionResult(`Couldn't update ${addressLabel(m)}: ${data?.error ?? "please try again."}`);
+      return;
+    }
+    setLastDismissed(dismissed ? m : null);
+    load();
   }
 
   async function handleSync() {
@@ -153,14 +173,20 @@ export function AdminCommissionsClient() {
         <div className="card mb-6 p-4 text-sm" style={{ color: "var(--text-secondary)" }}>{actionResult}</div>
       )}
 
+      {lastDismissed && (
+        <div className="card mb-6 flex items-center justify-between gap-4 p-4 text-sm" style={{ color: "var(--text-secondary)" }}>
+          <span>{`Dismissed ${addressLabel(lastDismissed)}. It won't be flagged again.`}</span>
+          <button onClick={() => setDismissed(lastDismissed, false)} disabled={dismissing} className="underline">Undo</button>
+        </div>
+      )}
+
       {!loading && unmatchedCount > 0 && (
         <div
           className="card mb-6 flex items-center gap-2 p-4 text-sm"
           style={{ borderColor: "var(--warning)", color: "var(--warning)" }}
         >
           <AlertTriangle className="h-4 w-4 shrink-0" />
-          {unmatchedCount} completion{unmatchedCount === 1 ? "" : "s"} this month couldn&apos;t be attributed to
-          anyone — check the InTouch fee earner names on the Staff page.
+          {`${unmatchedCount} completion${unmatchedCount === 1 ? "" : "s"} this month couldn't be attributed to anyone — check the InTouch fee earner names on the Staff page, or dismiss any that don't belong to anyone here.`}
         </div>
       )}
 
@@ -173,8 +199,9 @@ export function AdminCommissionsClient() {
             {unmatched.map((m) => (
               <li key={m.id} className="flex items-center justify-between gap-4 px-4 py-2" style={{ borderBottom: "1px solid var(--border)" }}>
                 <span>{addressLabel(m)}</span>
-                <span style={{ color: "var(--text-secondary)" }}>
-                  {m.handlerName ?? "No fee earner"} · {formatDate(m.completionDate)}
+                <span className="flex items-center gap-4" style={{ color: "var(--text-secondary)" }}>
+                  <span>{m.handlerName ?? "No fee earner"} · {formatDate(m.completionDate)}</span>
+                  <button onClick={() => setDismissed(m, true)} disabled={dismissing} className="btn-secondary px-3 py-1 text-xs">Dismiss</button>
                 </span>
               </li>
             ))}
