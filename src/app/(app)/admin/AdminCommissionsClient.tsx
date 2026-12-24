@@ -2,6 +2,7 @@
 
 import { Fragment, useEffect, useState } from "react";
 import { RefreshCw, CalendarClock, AlertTriangle, ChevronDown, ChevronRight } from "lucide-react";
+import Link from "next/link";
 import { formatPence } from "@/lib/money";
 
 const MONTH_NAMES = [
@@ -41,7 +42,8 @@ export function AdminCommissionsClient() {
   const [monthValue, setMonthValue] = useState(currentMonthValue());
   const [currentYear] = useState(() => new Date().getFullYear());
   const [rows, setRows] = useState<Row[]>([]);
-  const [totalOwedPence, setTotalOwedPence] = useState(0);
+  const [totalEarnedPence, setTotalEarnedPence] = useState(0);
+  const [totalOutstandingPence, setTotalOutstandingPence] = useState(0);
   const [unmatchedCount, setUnmatchedCount] = useState(0);
   const [unmatched, setUnmatched] = useState<UnmatchedMatter[]>([]);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
@@ -58,7 +60,8 @@ export function AdminCommissionsClient() {
       .then((res) => res.json())
       .then((data) => {
         setRows(data.rows ?? []);
-        setTotalOwedPence(data.totalOwedPence ?? 0);
+        setTotalEarnedPence(data.totalEarnedPence ?? 0);
+        setTotalOutstandingPence(data.totalOutstandingPence ?? 0);
         setUnmatchedCount(data.unmatchedCount ?? 0);
         setUnmatched(data.unmatched ?? []);
         setLoading(false);
@@ -182,7 +185,14 @@ export function AdminCommissionsClient() {
       <div className="card mb-6 overflow-hidden">
         <div className="flex items-center justify-between px-4 py-3" style={{ borderBottom: "1px solid var(--border)" }}>
           <h2 className="text-sm font-semibold">Commission by team member</h2>
-          {!loading && <span className="text-sm" style={{ color: "var(--cyan)" }}>{formatPence(totalOwedPence)} total owed</span>}
+          {!loading && (
+            <div className="flex flex-wrap justify-end gap-x-4 gap-y-1 text-sm">
+              <span style={{ color: "var(--cyan)" }}>{`${formatPence(totalEarnedPence)} earned in ${MONTH_NAMES[month - 1]}`}</span>
+              <Link href="/admin/payments" className="underline" style={{ color: "var(--text-secondary)" }}>
+                {`${formatPence(totalOutstandingPence)} outstanding across all months`}
+              </Link>
+            </div>
+          )}
         </div>
         <table className="w-full text-sm">
           <thead>
@@ -192,7 +202,7 @@ export function AdminCommissionsClient() {
               <th className="px-4 py-3 text-left font-medium" style={{ color: "var(--text-secondary)" }}>Completed</th>
               <th className="px-4 py-3 text-left font-medium" style={{ color: "var(--text-secondary)" }}>Bonus threshold</th>
               <th className="px-4 py-3 text-left font-medium" style={{ color: "var(--text-secondary)" }}>Bonus hit</th>
-              <th className="px-4 py-3 text-left font-medium" style={{ color: "var(--text-secondary)" }}>Total owed</th>
+              <th className="px-4 py-3 text-left font-medium" style={{ color: "var(--text-secondary)" }}>Total earned</th>
             </tr>
           </thead>
           <tbody>

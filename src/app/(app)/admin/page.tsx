@@ -7,7 +7,7 @@ export default async function AdminOverviewPage() {
 
   return (
     <div>
-      <PageHeader title="Team Overview" description="Commission owed to each team member for a given month." />
+      <PageHeader title="Team Overview" description="Commission earned by each team member in a given month, before any payments." />
       <AdminCommissionsClient />
     </div>
   );

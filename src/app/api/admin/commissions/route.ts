@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { getSettings } from "@/lib/settings";
 import { monthRange } from "@/lib/date";
 import { calculateCommission } from "@/lib/commission";
+import { getBalance } from "@/lib/payments";
 import { schemeWindowInMonth, tieredFee, parseBands } from "@/lib/teamLeaderFee";
 
 export async function GET(request: NextRequest) {
@@ -74,7 +75,13 @@ export async function GET(request: NextRequest) {
       return { userId: u.id, name: u.name ?? u.email, email: u.email, fileCountAtStart, completions, matters, calc, teamLeader, totalPence };
     });
 
-  const totalOwedPence = rows.reduce((sum, r) => sum + r.totalPence, 0);
+  // Earned in the selected month, whether or not it's been paid.
+  const totalEarnedPence = rows.reduce((sum, r) => sum + r.totalPence, 0);
 
-  return NextResponse.json({ rows, totalOwedPence, unmatchedCount: unmatched.length, unmatched });
+  // Still to pay across all months, for the same people the Payments page lists.
+  // Not per month: uploaded invoices aren't tied to one.
+  const balances = await Promise.all(users.filter((u) => u.intouchFeeEarnerName).map((u) => getBalance(u.id)));
+  const totalOutstandingPence = balances.reduce((sum, b) => sum + b.outstandingPence, 0);
+
+  return NextResponse.json({ rows, totalEarnedPence, totalOutstandingPence, unmatchedCount: unmatched.length, unmatched });
 }

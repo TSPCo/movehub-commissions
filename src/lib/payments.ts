@@ -72,6 +72,20 @@ export async function getEarnedBreakdown(userId: string) {
   return { commissionPence, bonusPence, teamLeaderPence, totalPence: commissionPence + bonusPence + teamLeaderPence };
 }
 
+/**
+ * Where someone stands across all months: earned, credited, paid and what's
+ * left (earned − credited − paid). Shared by the Payments page and Team
+ * Overview so their outstanding figures always agree.
+ */
+export async function getBalance(userId: string) {
+  const [earned, paidPence, creditedPence] = await Promise.all([
+    getEarnedBreakdown(userId),
+    getPaidPence(userId),
+    getCreditedPence(userId),
+  ]);
+  return { earned, paidPence, creditedPence, outstandingPence: earned.totalPence - creditedPence - paidPence };
+}
+
 export const MAX_INVOICE_FILE_BYTES = 10 * 1024 * 1024;
 export const ALLOWED_INVOICE_MIME_TYPES = ["application/pdf", "image/png", "image/jpeg"];
 
